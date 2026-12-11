@@ -7,6 +7,7 @@
   <meta name="description" content="A static public demo of FlareMind: deterministic, offline decision capabilities, public benchmark data, and multi-scenario verification." />
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml" />
   <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="records.css" />
 </head>
 <body>
   <header class="site-header">
@@ -143,6 +144,8 @@
         </div>
       </div>
     </section>
+
+    <section id="records" aria-labelledby="records-heading"></section>
 
     <!-- Section 2: Real-time Edge vs Cloud Simulator -->
     <section id="simulator">
@@ -492,6 +495,8 @@ const outcome = engine.evaluate(facts);
     </div>
   </footer>
 
+  <script src="motion.js"></script>
   <script src="app.js"></script>
+  <script src="records.js"></script>
 </body>
 </html>

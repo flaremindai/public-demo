@@ -255,20 +255,45 @@ let activeBenchmarkMetric = 'cpu';
 function renderScenarioSelector() {
   const container = document.getElementById('scenario-nav');
   if (!container) return;
-  container.replaceChildren(
-    ...Object.entries(scenarios).map(([key, item]) => {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = `scenario-pill ${key === activeScenarioKey ? 'is-active' : ''}`;
-      btn.innerHTML = `<strong>${item.name}</strong><small>${item.category}</small>`;
-      btn.addEventListener('click', () => {
-        activeScenarioKey = key;
-        renderScenarioSelector();
-        renderDecision(activeStateKey);
-      });
-      return btn;
-    })
-  );
+  if (container.children.length) {
+    container.querySelectorAll('button').forEach(button => {
+      const selected = button.dataset.scenario === activeScenarioKey;
+      button.classList.toggle('is-active', selected);
+      button.setAttribute('aria-selected', String(selected));
+      button.tabIndex = selected ? 0 : -1;
+    });
+    return;
+  }
+  container.replaceChildren(...Object.entries(scenarios).map(([key, item]) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.dataset.scenario = key;
+    btn.setAttribute('role', 'tab');
+    btn.setAttribute('aria-selected', String(key === activeScenarioKey));
+    btn.tabIndex = key === activeScenarioKey ? 0 : -1;
+    btn.className = `scenario-pill ${key === activeScenarioKey ? 'is-active' : ''}`;
+    btn.innerHTML = `<strong>${item.name}</strong><small>${item.category}</small>`;
+    btn.addEventListener('click', () => {
+      activeScenarioKey = key;
+      renderScenarioSelector();
+      renderDecision(activeStateKey);
+      btn.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' });
+    });
+    btn.addEventListener('keydown', event => {
+      const tabs = Array.from(container.querySelectorAll('[role="tab"]'));
+      const index = tabs.indexOf(btn);
+      let next;
+      if (event.key === 'ArrowRight' || event.key === 'ArrowDown') next = (index + 1) % tabs.length;
+      else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') next = (index + tabs.length - 1) % tabs.length;
+      else if (event.key === 'Home') next = 0;
+      else if (event.key === 'End') next = tabs.length - 1;
+      else return;
+      event.preventDefault();
+      tabs[next].focus({ preventScroll: true });
+      tabs[next].click();
+    });
+    return btn;
+  }));
 }
 
 function renderDecision(stateKey) {
@@ -279,6 +304,7 @@ function renderDecision(stateKey) {
 
   document.querySelectorAll('.state-button').forEach((button) => {
     button.classList.toggle('is-active', button.dataset.state === stateKey);
+    button.setAttribute('aria-pressed', String(button.dataset.state === stateKey));
   });
 
   const scenarioDesc = document.getElementById('scenario-desc');
@@ -301,6 +327,7 @@ function renderDecision(stateKey) {
         return li;
       })
     );
+    DemoMotion.stagger(factsList.children);
   }
 
   const constraintEl = document.getElementById('decision-constraint');
@@ -317,6 +344,7 @@ function renderMode(key) {
 
   document.querySelectorAll('.mode-button[data-mode]').forEach((button) => {
     button.classList.toggle('is-active', button.dataset.mode === key);
+    button.setAttribute('aria-pressed', String(button.dataset.mode === key));
   });
 
   document.getElementById('mode-title').textContent = item.title;
@@ -338,57 +366,63 @@ function renderMode(key) {
 function renderBenchmark(metric) {
   activeBenchmarkMetric = metric;
   document.querySelectorAll('.mode-button[data-metric]').forEach((button) => {
+    button.setAttribute('aria-pressed', String(button.dataset.metric === metric));
     button.classList.toggle('is-active', button.dataset.metric === metric);
   });
 
   const chart = document.getElementById('chart');
   if (!chart) return;
-
-  const field = metric === 'cpu' ? 'cpu' : 'qps';
-  const unit = metric === 'cpu' ? ' ms' : ' decisions/s';
-  const values = benchmarkRows.map((row) => row[field]);
-  const min = Math.min(...values);
-  const max = Math.max(...values);
-
-  chart.replaceChildren(
-    ...benchmarkRows.map((row) => {
+  const firstRender = !chart.children.length;
+  if (firstRender) {
+    chart.append(...benchmarkRows.map(row => {
       const card = document.createElement('div');
       card.className = 'benchmark-col';
-
       const label = document.createElement('div');
       label.className = 'col-label';
       label.textContent = `${row.queries.toLocaleString('en-US')} queries`;
-
-      const barContainer = document.createElement('div');
-      barContainer.className = 'bar';
-
-      const valLabel = document.createElement('span');
-      valLabel.className = 'bar-value';
-      valLabel.textContent = `${row[field]}${unit}`;
-
+      const bar = document.createElement('div');
+      bar.className = 'bar';
+      const value = document.createElement('span');
+      value.className = 'bar-value';
       const fill = document.createElement('span');
       fill.className = 'bar-fill';
-      const ratio = max === min ? 0.8 : 0.4 + ((row[field] - min) / (max - min)) * 0.55;
-      fill.style.height = `${Math.round(ratio * 100)}%`;
-
-      barContainer.append(valLabel, fill);
-      card.append(barContainer, label);
+      fill.style.height = '0%';
+      fill.style.transition = `height 640ms ${DemoMotion.easeOut}`;
+      fill.style.transformOrigin = 'bottom';
+      bar.append(value, fill);
+      card.append(bar, label);
       return card;
-    })
-  );
+    }));
+  }
+
+  const field = metric === 'cpu' ? 'cpu' : 'qps';
+  const unit = metric === 'cpu' ? ' ms' : ' decisions/s';
+  const values = benchmarkRows.map(row => row[field]);
+  const min = Math.min(...values);
+  const max = Math.max(...values);
+  const heights = values.map(value => `${Math.round((max === min ? 0.8 : 0.4 + ((value - min) / (max - min)) * 0.55) * 100)}%`);
+  Array.from(chart.children).forEach((card, index) => {
+    DemoMotion.rollNumber(card.querySelector('.bar-value'), `${values[index]}${unit}`);
+  });
+  const updateHeights = () => {
+    if (activeBenchmarkMetric !== metric) return;
+    Array.from(chart.children).forEach((card, index) => {
+      card.querySelector('.bar-fill').style.height = heights[index];
+    });
+  };
+  if (firstRender) requestAnimationFrame(() => requestAnimationFrame(updateHeights));
+  else updateHeights();
 }
 
 function updateEdgeSimulator() {
   const decisionsPerSec = Number(document.getElementById('sim-qps').value);
   const edgeNodes = Number(document.getElementById('sim-nodes').value);
 
-  document.getElementById('sim-qps-value').textContent = `${decisionsPerSec.toLocaleString('en-US')} /sec`;
-  document.getElementById('sim-nodes-value').textContent = `${edgeNodes} gateway nodes`;
-
   const totalDecisionsPerSec = decisionsPerSec * edgeNodes;
   const localLatencyMs = 0.47;
-  const cloudLatencyMs = 125.0;
-
+  const cloudLatencyMs = 125;
+  DemoMotion.rollNumber(document.getElementById('sim-qps-value'), `${decisionsPerSec.toLocaleString('en-US')} /sec`);
+  DemoMotion.rollNumber(document.getElementById('sim-nodes-value'), `${edgeNodes} gateway nodes`);
   const latencyDiffRatio = Math.round(cloudLatencyMs / localLatencyMs);
   const dailyTotalDecisions = totalDecisionsPerSec * 86400;
   const cloudBandwidthGbDay = ((dailyTotalDecisions * 1.5) / (1024 * 1024)).toFixed(1);
@@ -400,10 +434,10 @@ function updateEdgeSimulator() {
   if (cloudLatencyEl) cloudLatencyEl.textContent = `~125.0 ms (${latencyDiffRatio}x slower)`;
 
   const bandwidthEl = document.getElementById('sim-res-bandwidth');
-  if (bandwidthEl) bandwidthEl.textContent = `0 KB egress vs ~${cloudBandwidthGbDay} GB / day cloud transit`;
+  if (bandwidthEl) DemoMotion.rollNumber(bandwidthEl, `0 KB egress vs ~${cloudBandwidthGbDay} GB / day cloud transit`);
 
   const offlineStatusEl = document.getElementById('sim-res-offline');
-  if (offlineStatusEl) offlineStatusEl.textContent = '100% Autonomous (Zero outage risk)';
+  if (offlineStatusEl) offlineStatusEl.textContent = '100% Autonomous Uptime';
 }
 
 function initEventHandlers() {
@@ -433,3 +467,97 @@ renderMode('local');
 renderBenchmark('cpu');
 updateEdgeSimulator();
 initEventHandlers();
+initVisualAutoplay();
+
+function captureDecision() {
+  const scenario = scenarios[activeScenarioKey];
+  const item = scenario.states[activeStateKey];
+  return {
+    title: `${scenario.name} · ${item.status}`,
+    scenario: activeScenarioKey,
+    state: activeStateKey,
+    ...structuredClone(item),
+    qps: Number(document.getElementById('sim-qps').value),
+    nodes: Number(document.getElementById('sim-nodes').value),
+  };
+}
+
+function initVisualAutoplay() {
+  const scenarioKeys = Object.keys(scenarios);
+  const stateKeys = ['trusted', 'undetermined', 'refuted', 'inconsistent'];
+  const visuals = [
+    {
+      element: document.getElementById('decision'),
+      interval: 3600,
+      enter() {
+        DemoMotion.stagger(document.getElementById('decision-facts').children);
+      },
+      advance() {
+        const nextState = (stateKeys.indexOf(activeStateKey) + 1) % stateKeys.length;
+        if (nextState === 0) {
+          activeScenarioKey = scenarioKeys[(scenarioKeys.indexOf(activeScenarioKey) + 1) % scenarioKeys.length];
+          renderScenarioSelector();
+        }
+        renderDecision(stateKeys[nextState]);
+      },
+    },
+    {
+      element: document.getElementById('benchmark'),
+      interval: 4200,
+      enter() {
+        document.querySelectorAll('#chart .bar-fill').forEach(fill => {
+          void DemoMotion.animate(fill, [{ transform: 'scaleY(.2)' }, { transform: 'scaleY(1)' }], { duration: 640 });
+        });
+      },
+      advance() {
+        renderBenchmark(activeBenchmarkMetric === 'cpu' ? 'qps' : 'cpu');
+      },
+    },
+  ];
+  let heldUntil = 0;
+  const reschedule = [];
+  const hold = () => {
+    heldUntil = performance.now() + 10000;
+    reschedule.forEach(schedule => schedule());
+  };
+  ['pointerdown', 'pointerup', 'click', 'keydown', 'keyup', 'input', 'focusin'].forEach(type => {
+    document.addEventListener(type, hold, { capture: true, passive: true });
+  });
+
+  visuals.forEach(visual => {
+    let visible = false;
+    let timer;
+    const schedule = () => {
+      clearTimeout(timer);
+      if (!visible || document.hidden) return;
+      timer = setTimeout(() => {
+        if (!visible || document.hidden) return;
+        if (performance.now() >= heldUntil && !document.querySelector('dialog[open]')) visual.advance();
+        schedule();
+      }, Math.max(visual.interval, heldUntil - performance.now()));
+    };
+    reschedule.push(schedule);
+    const observer = new IntersectionObserver(entries => {
+      entries.forEach(entry => {
+        visible = entry.isIntersecting;
+        if (visible && !document.hidden && !document.querySelector('dialog[open]')) visual.enter();
+        schedule();
+      });
+    }, { threshold: .08 });
+    observer.observe(visual.element);
+    document.addEventListener('visibilitychange', () => {
+      if (visible && !document.hidden && !document.querySelector('dialog[open]')) visual.enter();
+      schedule();
+    });
+  });
+}
+
+const revealObserver = new IntersectionObserver(entries => {
+  entries.forEach(entry => {
+    if (!entry.isIntersecting) return;
+    entry.target.classList.add('motion-reveal');
+    DemoMotion.stagger(entry.target.querySelectorAll('.stat-item, .state-button, .scenario-card, .takeaway-card'));
+    revealObserver.unobserve(entry.target);
+  });
+}, { threshold: .08 });
+document.querySelectorAll('main > section').forEach(section => revealObserver.observe(section));
